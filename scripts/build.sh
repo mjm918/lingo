@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds Lingo.app. Usage: scripts/build.sh [install]
-#   install  copies the app to ~/Applications and opens it.
+#   install  puts the app in /Applications (replacing any copy) and opens it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -31,12 +31,14 @@ codesign --force --deep --timestamp=none ${ENTITLEMENTS[@]+"${ENTITLEMENTS[@]}"}
 echo "Built $APP (signed with: ${IDENTITY:-ad-hoc})"
 
 if [[ "${1:-}" == "install" ]]; then
+    # One copy only, in /Applications where releases go: two copies share the app ID, and
+    # macOS then gives the permissions you switch on to the wrong one.
+    # A local build is signed differently from a release, so macOS asks for permissions again.
     pkill -x Lingo 2>/dev/null || true
     pkill -x Terjemah 2>/dev/null || true   # the app's old name
     sleep 1
-    mkdir -p "$HOME/Applications"
-    rm -rf "$HOME/Applications/Terjemah.app" "$HOME/Applications/Lingo.app"
-    cp -R "$APP" "$HOME/Applications/"
-    open "$HOME/Applications/Lingo.app"
-    echo "Installed to ~/Applications/Lingo.app and opened it."
+    rm -rf "$HOME/Applications/Terjemah.app" "$HOME/Applications/Lingo.app" /Applications/Lingo.app
+    cp -R "$APP" /Applications/
+    open /Applications/Lingo.app
+    echo "Installed to /Applications/Lingo.app and opened it."
 fi

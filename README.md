@@ -83,7 +83,8 @@ cd lingo
 scripts/build.sh install
 ```
 
-This builds Lingo, copies it to `~/Applications` and opens it.
+This builds Lingo, puts it in `/Applications` in place of any other copy, and opens it. A local build is
+signed differently from a release, so macOS asks for its permissions again.
 
 <details>
 <summary><b>For developers</b></summary>
@@ -95,13 +96,13 @@ ELEVENLABS_API_KEY=… .build/release/Terjemah --transcribe voice.wav   # speech
 .build/release/Terjemah --ocr screenshot.png
 .build/release/Terjemah --translate "Selamat pagi"
 dist/Lingo.app/Contents/MacOS/Lingo --stream voice.wav [speakers]       # live pipeline from a file
-open ~/Applications/Lingo.app --args --demo                              # cycles through every notch state
-open -n ~/Applications/Lingo.app --args --snapshots /some/folder         # a picture of each notch state
-open -n ~/Applications/Lingo.app --args --settings-snapshots /folder     # a picture of each Settings pane
-open -n ~/Applications/Lingo.app --args --hover-test report.txt          # pretend pointer over the notch
-open -n ~/Applications/Lingo.app --args --screen-test report.txt         # ⌃⌥A on a fixed area
-open -n ~/Applications/Lingo.app --args --language-test report.txt       # switching a result's language
-open -n -g ~/Applications/Lingo.app --args --selection-test report.txt   # each way of reading the selection
+open /Applications/Lingo.app --args --demo                              # cycles through every notch state
+open -n /Applications/Lingo.app --args --snapshots /some/folder         # a picture of each notch state
+open -n /Applications/Lingo.app --args --settings-snapshots /folder     # a picture of each Settings pane
+open -n /Applications/Lingo.app --args --hover-test report.txt          # pretend pointer over the notch
+open -n /Applications/Lingo.app --args --screen-test report.txt         # ⌃⌥A on a fixed area
+open -n /Applications/Lingo.app --args --language-test report.txt       # switching a result's language
+open -n -g /Applications/Lingo.app --args --selection-test report.txt   # each way of reading the selection
 ```
 
 ### Releases
