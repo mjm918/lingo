@@ -449,6 +449,14 @@ final class NotchController {
 @MainActor
 enum WindowPicture {
     static func save(_ window: NSWindow, to url: URL) async {
+        // Without screen recording, draw the window's own views instead (no shadow or blur behind it).
+        guard CGPreflightScreenCaptureAccess() else {
+            guard let view = window.contentView?.superview ?? window.contentView,
+                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            return
+        }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             guard let scWindow = content.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else { return }
