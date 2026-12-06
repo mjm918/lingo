@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/mjm918/lingo/releases/latest"><img src="https://img.shields.io/github/v/release/mjm918/lingo?label=download&color=0A84FF" alt="Download the latest release"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-111111?logo=apple&logoColor=white" alt="macOS 14 or later">
   <img src="https://img.shields.io/badge/Apple_silicon-native-111111" alt="Native on Apple silicon">
   <img src="https://img.shields.io/badge/Swift-SwiftUI-F05138?logo=swift&logoColor=white" alt="Swift and SwiftUI">
@@ -30,7 +31,7 @@ or into any language you pick.
 web page, and press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>T</kbd>.
 
 **Understand voice notes and videos.** Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>L</kbd>, play the
-voice note, then press again. The speech becomes text on your Mac, then gets translated.
+voice note, then press again. ElevenLabs Scribe turns the speech into text, then Claude translates it.
 
 **Read text on screen.** Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>A</kbd> and drag a box over a photo,
 a caption or a video frame.
@@ -49,19 +50,34 @@ translates again.
   <img src="docs/subtitles-and-shortcuts.png" alt="Live subtitles under the notch, and the shortcuts sheet">
 </p>
 
-## What stays on your Mac
+## Where your data goes
 
-- Voice notes and screen text are read on your Mac, with Whisper large-v3 turbo
-  ([WhisperKit](https://github.com/argmaxinc/WhisperKit)) and Apple's Vision.
-- Live subtitles and conversations stream sound to ElevenLabs realtime speech-to-text.
+- Speech goes to [ElevenLabs](https://elevenlabs.io/) Scribe to become text: Scribe v3 for voice notes
+  and videos, which hears the whole clip at once, and Scribe v3 Live for subtitles and conversations.
+- Text on screen is read on your Mac, with Apple's Vision.
 - Only words go to Claude for translation: Claude Opus 5.5 for one-off translations, and the faster
   Claude Haiku 5.5 for live lines. You can change both in Settings.
 - Audio is never saved. Lingo listens only while the notch shows it listening.
 - Your API keys stay in the macOS Keychain.
 
-## Get started
+## Install
 
-You need an Apple silicon Mac with macOS 14 or later, and Xcode 16 or later to build it.
+Download the **Lingo zip** from the [latest release](https://github.com/mjm918/lingo/releases/latest),
+open it, and move Lingo to your Applications folder. The first time you open it, macOS can't check
+the developer: go to System Settings › Privacy & Security and click **Open Anyway**.
+
+You need an Apple silicon Mac with macOS 14 or later. Then open Lingo's Settings (hover the notch ›
+Settings, or use the menu bar icon):
+
+1. **Translation:** paste a Claude API key from the [Claude Console](https://console.anthropic.com/).
+2. **Speech:** paste an [ElevenLabs](https://elevenlabs.io/) API key.
+3. **Permissions:** allow Accessibility, Screen & System Audio Recording, and Microphone.
+
+Updates keep your keys and permissions.
+
+### Build it yourself
+
+You need Xcode 16 or later.
 
 ```sh
 git clone https://github.com/mjm918/lingo.git
@@ -69,25 +85,7 @@ cd lingo
 scripts/build.sh install
 ```
 
-This builds Lingo, copies it to `~/Applications` and opens it. Then open Settings (hover the
-notch › Settings, or use the menu bar icon):
-
-1. **Translation:** paste a Claude API key from the [Claude Console](https://console.anthropic.com/).
-2. **Speech:** paste an [ElevenLabs](https://elevenlabs.io/) API key. Only live subtitles and
-   conversations need it.
-3. **Permissions:** allow Accessibility, Screen & System Audio Recording, and Microphone.
-
-The speech model for voice notes (about 630 MB) downloads the first time you press
-<kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>L</kbd>.
-
-## Install on another Mac
-
-```sh
-scripts/build.sh && ditto -c -k --keepParent dist/Lingo.app Lingo.zip
-```
-
-Copy the zip to the other Mac, unzip it and move Lingo.app to Applications. The first time,
-macOS can't check the developer, so allow it in System Settings › Privacy & Security › Open Anyway.
+This builds Lingo, copies it to `~/Applications` and opens it.
 
 <details>
 <summary><b>For developers</b></summary>
@@ -95,7 +93,7 @@ macOS can't check the developer, so allow it in System Settings › Privacy & Se
 ### Test mode
 
 ```sh
-.build/release/Terjemah --transcribe voice.wav
+ELEVENLABS_API_KEY=… .build/release/Terjemah --transcribe voice.wav   # speech to text with Scribe v3
 .build/release/Terjemah --ocr screenshot.png
 .build/release/Terjemah --translate "Selamat pagi"
 dist/Lingo.app/Contents/MacOS/Lingo --stream voice.wav [speakers]       # live pipeline from a file
@@ -107,6 +105,16 @@ open -n ~/Applications/Lingo.app --args --screen-test report.txt         # ⌃�
 open -n ~/Applications/Lingo.app --args --language-test report.txt       # switching a result's language
 open -n -g ~/Applications/Lingo.app --args --selection-test report.txt   # each way of reading the selection
 ```
+
+### Releases
+
+Push a tag like `v0.3.0`. GitHub Actions builds Lingo and publishes a release with the zip
+([workflow](.github/workflows/release.yml)). Every push and pull request is built too.
+
+The workflow signs the app with a self-signed certificate from the repository secrets
+`SIGNING_CERTIFICATE_P12` (base64) and `SIGNING_CERTIFICATE_PASSWORD`. The signature stays the
+same from one release to the next, so macOS keeps Lingo's permissions. Without the secrets,
+the app is signed ad hoc.
 
 ### TestFlight
 
@@ -127,5 +135,5 @@ reading other apps directly.
 
 ## Built with
 
-[WhisperKit](https://github.com/argmaxinc/WhisperKit) · [Claude](https://www.anthropic.com/claude) ·
-[ElevenLabs](https://elevenlabs.io/) · SwiftUI · ScreenCaptureKit · Vision
+[Claude](https://www.anthropic.com/claude) · [ElevenLabs Scribe](https://elevenlabs.io/speech-to-text) ·
+SwiftUI · ScreenCaptureKit · Vision

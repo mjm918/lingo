@@ -29,11 +29,11 @@ final class ResultModel: Identifiable {
 }
 
 enum ErrorAction {
-    case openSettings, openAccessibility, openScreenRecording
+    case openSettings, openSpeechSettings, openAccessibility, openScreenRecording
 
     var title: String {
         switch self {
-        case .openSettings: return "Open Settings"
+        case .openSettings, .openSpeechSettings: return "Open Settings"
         case .openAccessibility: return "Allow in System Settings"
         case .openScreenRecording: return "Allow in System Settings"
         }
@@ -136,6 +136,14 @@ final class Coordinator {
             showProblem(title: "Already listening", message: busy, action: nil, transient: true)
             return
         }
+        guard Keychain.elevenLabsKey != nil else {
+            showProblem(
+                title: "Add your ElevenLabs API key",
+                message: "Voice notes and videos are turned into text by ElevenLabs. Paste your API key in Settings › Speech.",
+                action: .openSpeechSettings
+            )
+            return
+        }
         guard Permissions.hasScreenRecording else {
             Permissions.requestScreenRecording()
             showProblem(
@@ -201,16 +209,13 @@ final class Coordinator {
                 return
             }
 
-            model.phase = .working(
-                SpeechTranscriber.isDownloaded ? "Turning speech into text…" : "Downloading the speech model (one time, about 630 MB)…",
-                nil
-            )
+            guard let apiKey = Keychain.elevenLabsKey else {
+                model.phase = .failed("Add your ElevenLabs API key in Settings › Speech.", .openSpeechSettings)
+                return
+            }
+            model.phase = .working("Turning speech into text…", nil)
             do {
-                let result = try await SpeechTranscriber.shared.transcribe(samples) { fraction in
-                    Task { @MainActor in
-                        model.phase = .working("Downloading the speech model (one time)… \(Int(fraction * 100))%", fraction)
-                    }
-                }
+                let result = try await SpeechTranscriber.transcribe(samples, apiKey: apiKey)
                 guard !result.text.isEmpty else {
                     model.phase = .failed("Couldn't make out any words in the audio.", nil)
                     return
@@ -276,8 +281,8 @@ final class Coordinator {
         guard Keychain.elevenLabsKey != nil else {
             showProblem(
                 title: "Add your ElevenLabs API key",
-                message: "Live subtitles use ElevenLabs to turn speech into text as it plays. Paste your API key in Settings.",
-                action: .openSettings
+                message: "Live subtitles use ElevenLabs to turn speech into text as it plays. Paste your API key in Settings › Speech.",
+                action: .openSpeechSettings
             )
             return
         }
@@ -528,6 +533,7 @@ final class Coordinator {
     private func perform(_ action: ErrorAction) {
         switch action {
         case .openSettings: SettingsWindowController.shared.show()
+        case .openSpeechSettings: SettingsWindowController.shared.show(.speech)
         case .openAccessibility: Permissions.open(.accessibility)
         case .openScreenRecording: Permissions.open(.screenRecording)
         }

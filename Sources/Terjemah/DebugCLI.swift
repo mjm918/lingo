@@ -134,12 +134,13 @@ enum DebugCLI {
             for i in 0 ..< frames { mono[i] += data[i] / Float(channels) }
         }
         let samples = Resampler.resample(mono, from: format.sampleRate, to: AppAudioRecorder.sampleRate)
-        print("Audio: \(String(format: "%.1f", Double(samples.count) / AppAudioRecorder.sampleRate)) s. Model downloaded: \(SpeechTranscriber.isDownloaded)")
-        let start = Date()
-        let result = try await SpeechTranscriber.shared.transcribe(samples) { fraction in
-            print("  downloading model… \(Int(fraction * 100))%")
+        guard let key = ProcessInfo.processInfo.environment["ELEVENLABS_API_KEY"] ?? Keychain.elevenLabsKey else {
+            print("No ElevenLabs key"); return
         }
-        print("Language: \(result.language)  (took \(String(format: "%.1f", Date().timeIntervalSince(start))) s incl. model load)")
+        print("Audio: \(String(format: "%.1f", Double(samples.count) / AppAudioRecorder.sampleRate)) s")
+        let start = Date()
+        let result = try await SpeechTranscriber.transcribe(samples, apiKey: key)
+        print("Language: \(result.language)  (took \(String(format: "%.1f", Date().timeIntervalSince(start))) s)")
         print("Text: \(result.text)")
     }
 

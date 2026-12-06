@@ -511,7 +511,7 @@ struct NotchResult: View {
     private var footer: String {
         switch result.kind {
         case .text: return "Translated by Claude"
-        case .speech: return "Speech to text on this Mac · Translated by Claude"
+        case .speech: return "Speech to text by ElevenLabs · Translated by Claude"
         case .image: return "Text read on this Mac · Translated by Claude"
         }
     }

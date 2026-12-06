@@ -11,6 +11,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Terjemah "$APP/Contents/MacOS/Lingo"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# Release builds pass VERSION (like 0.3.0) and BUILD_NUMBER.
+[[ -n "${VERSION:-}" ]] && /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
+[[ -n "${BUILD_NUMBER:-}" ]] && /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 # Resource bundles from Swift packages must sit in Contents/Resources.
 for bundle in .build/release/*.bundle; do
@@ -18,7 +21,8 @@ for bundle in .build/release/*.bundle; do
 done
 
 # Sign with a stable identity so macOS keeps the Accessibility and Screen Recording
-# permissions between rebuilds. Falls back to ad-hoc signing (permissions reset each build).
+# permissions between rebuilds. SIGN_IDENTITY picks one (CI uses a self-signed certificate).
+# Falls back to ad-hoc signing (permissions reset each build).
 IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}')}"
 # SANDBOX=1 signs it with the App Sandbox, as TestFlight builds are (scripts/testflight.sh).
 ENTITLEMENTS=()

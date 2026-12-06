@@ -59,7 +59,7 @@ enum Shortcut: Int, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .translateSelection: return "Highlight text in any app first."
-        case .listen: return "Press, play it, press again. Speech is read on this Mac."
+        case .listen: return "Press, play it, then press again."
         case .screenArea: return "Drag a box over text, like a photo or a caption."
         case .liveSubtitles: return "Subtitles for the app in front, as it plays. Press again to stop."
         case .conversation: return "Meetings or in person. Press to open, start, stop and close."

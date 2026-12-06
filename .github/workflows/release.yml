@@ -1,0 +1,79 @@
+name: Build and release
+
+# Every push to main and every pull request builds Lingo.
+# Pushing a tag like v0.3.0 also publishes a GitHub release with Lingo-0.3.0.zip.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Pick the version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+
+      # Signing with the same certificate every time lets macOS keep Lingo's permissions
+      # across updates. Without the secrets (forks, pull requests) the app is signed ad hoc.
+      - name: Load the signing certificate
+        env:
+          P12: ${{ secrets.SIGNING_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          if [[ -z "$P12" ]]; then echo "No certificate: signing ad hoc."; exit 0; fi
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p ci "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p ci "$KEYCHAIN"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/signing.p12"
+          echo "SIGN_IDENTITY=Lingo Release" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: scripts/build.sh
+
+      - name: Zip
+        run: |
+          ditto -c -k --keepParent dist/Lingo.app "Lingo-$VERSION.zip"
+          codesign -dr - dist/Lingo.app
+
+      - name: Keep the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lingo-${{ env.VERSION }}-build-${{ env.BUILD_NUMBER }}
+          path: Lingo-${{ env.VERSION }}.zip
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "Lingo-$VERSION.zip" \
+            --title "Lingo $VERSION" --notes-file .github/release-notes.md --generate-notes

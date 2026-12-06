@@ -20,10 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         FrontAppTracker.shared.start()
         registerHotKeys()
 
-        // Load the speech model in the background so the first voice note is quick.
-        if SpeechTranscriber.isDownloaded {
-            Task.detached(priority: .utility) { try? await SpeechTranscriber.shared.prepare() }
-        }
+        // Voice notes used an on-device Whisper model before; free its space (about 630 MB,
+        // plus Core ML's compiled copies, which grew to several GB).
+        Task.detached(priority: .utility) { AppDelegate.removeOldSpeechModel() }
         // Same for reading text on screen (⌃⌥A).
         Task.detached(priority: .utility) { ScreenTextReader.warmUp() }
 
@@ -167,6 +166,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .conversation: return "Conversation…"
         case .showShortcuts: return "Keyboard shortcuts…"
         default: return shortcut.title
+        }
+    }
+
+    /// Deletes the on-device Whisper model older versions downloaded, and Core ML's compiled copies of it.
+    nonisolated static func removeOldSpeechModel() {
+        let files = FileManager.default
+        let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let caches = files.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        for folder in [
+            support.appendingPathComponent("Terjemah/Models"),
+            caches.appendingPathComponent("app.terjemah.mac/com.apple.e5rt.e5bundlecache"),
+        ] where files.fileExists(atPath: folder.path) {
+            try? files.removeItem(at: folder)
         }
     }
 }

@@ -1,89 +1,57 @@
 import Foundation
-import WhisperKit
 
-/// Speech to text on this Mac with Whisper (via WhisperKit and Core ML).
-/// The model downloads once (about 630 MB) and then works offline.
-actor SpeechTranscriber {
-    static let shared = SpeechTranscriber()
-    static let modelName = "openai_whisper-large-v3-v20240930_turbo_632MB"
+/// Turns a recorded voice note or video into text with ElevenLabs Scribe.
+/// The whole recording goes at once, so Scribe hears it all before deciding on each word.
+/// Scribe v3 is ElevenLabs' most accurate model for recorded audio.
+/// API: POST https://api.elevenlabs.io/v1/speech-to-text
+enum SpeechTranscriber {
+    static let model = "scribe_v3"
 
-    private var kit: WhisperKit?
-    private var loading: Task<WhisperKit, Error>?
-
-    static var modelsDirectory: URL {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent("Terjemah/Models", isDirectory: true)
+    struct Failure: LocalizedError {
+        var errorDescription: String?
     }
 
-    /// Where WhisperKit puts the model files inside the download folder.
-    static var localModelFolder: URL {
-        modelsDirectory.appendingPathComponent("models/argmaxinc/whisperkit-coreml/\(modelName)", isDirectory: true)
-    }
-
-    static var isDownloaded: Bool {
-        FileManager.default.fileExists(atPath: localModelFolder.appendingPathComponent("AudioEncoder.mlmodelc").path)
-    }
-
-    var isLoaded: Bool { kit != nil }
-
-    /// Downloads (if needed) and loads the model. `progress` reports 0...1 during the download.
-    @discardableResult
-    func prepare(progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> WhisperKit {
-        if let kit { return kit }
-        if let loading { return try await loading.value }
-
-        let task = Task { () throws -> WhisperKit in
-            try FileManager.default.createDirectory(at: Self.modelsDirectory, withIntermediateDirectories: true)
-            let folder: URL
-            if Self.isDownloaded {
-                folder = Self.localModelFolder
-            } else {
-                folder = try await WhisperKit.download(
-                    variant: Self.modelName,
-                    downloadBase: Self.modelsDirectory,
-                    progressCallback: { progress($0.fractionCompleted) }
-                )
-            }
-            let config = WhisperKitConfig(
-                model: Self.modelName,
-                downloadBase: Self.modelsDirectory,
-                modelFolder: folder.path,
-                verbose: false,
-                logLevel: .error,
-                prewarm: false,
-                load: true,
-                download: false
-            )
-            return try await WhisperKit(config)
+    /// Turns 16 kHz mono audio into text. Returns the text and ElevenLabs' language code (like "msa").
+    static func transcribe(_ samples: [Float], apiKey: String) async throws -> (text: String, language: String) {
+        let boundary = "lingo-\(UUID().uuidString)"
+        var body = Data()
+        func add(_ text: String) { body.append(Data(text.utf8)) }
+        func field(_ name: String, _ value: String) {
+            add("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n")
         }
-        loading = task
-        do {
-            let loaded = try await task.value
-            kit = loaded
-            loading = nil
-            return loaded
-        } catch {
-            loading = nil
-            throw error
+        field("model_id", model)
+        field("file_format", "pcm_s16le_16") // raw 16 kHz mono 16-bit audio: ElevenLabs answers sooner
+        field("tag_audio_events", "false")   // no "(laughter)" in the text to translate
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.pcm\"\r\n")
+        add("Content-Type: application/octet-stream\r\n\r\n")
+        body.append(ElevenLabsRealtime.pcm16(samples))
+        add("\r\n--\(boundary)--\r\n")
+
+        var request = URLRequest(url: URL(string: "https://api.elevenlabs.io/v1/speech-to-text")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 120
+        request.setValue(apiKey, forHTTPHeaderField: "xi-api-key")
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+
+        let (data, response) = try await URLSession.shared.upload(for: request, from: body)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard status == 200, let json else {
+            throw Failure(errorDescription: problem(status: status, json: json))
         }
+        return ((json["text"] as? String ?? "").trimmed, json["language_code"] as? String ?? "")
     }
 
-    /// Turns 16 kHz mono audio into text. Returns the text and Whisper's language code (like "ms").
-    func transcribe(_ samples: [Float], progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> (text: String, language: String) {
-        let kit = try await prepare(progress: progress)
-        let options = DecodingOptions(
-            verbose: false,
-            task: .transcribe,
-            language: nil,
-            temperature: 0,
-            usePrefillPrompt: true,
-            detectLanguage: true,
-            skipSpecialTokens: true,
-            withoutTimestamps: true,
-            chunkingStrategy: .vad
-        )
-        let results = try await kit.transcribe(audioArray: samples, decodeOptions: options)
-        let text = results.map(\.text).joined(separator: " ").trimmed
-        return (text, results.first?.language ?? "")
+    /// A plain sentence for what ElevenLabs refused.
+    private static func problem(status: Int, json: [String: Any]?) -> String {
+        let detail = json?["detail"]
+        let kind = (detail as? [String: Any])?["status"] as? String ?? ""
+        let message = (detail as? [String: Any])?["message"] as? String ?? detail as? String
+        if kind == "quota_exceeded" { return "Your ElevenLabs quota is used up." }
+        if status == 401 || kind == "invalid_api_key" {
+            return "ElevenLabs did not accept the API key. Check it in Settings › Speech."
+        }
+        if let message, !message.isEmpty { return "ElevenLabs: \(message)" }
+        return "ElevenLabs answered with error \(status)."
     }
 }

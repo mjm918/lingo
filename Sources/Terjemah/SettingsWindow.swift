@@ -180,36 +180,10 @@ private struct TranslationSettings: View {
 
 // MARK: - Speech
 
-/// Download state of the on-device speech model.
-@Observable @MainActor
-final class SpeechModelStatus {
-    var isReady = SpeechTranscriber.isDownloaded
-    var progress: Double?
-    var error: String?
-
-    func download() {
-        guard progress == nil else { return }
-        progress = 0
-        error = nil
-        Task {
-            do {
-                try await SpeechTranscriber.shared.prepare { fraction in
-                    Task { @MainActor in self.progress = fraction }
-                }
-                isReady = true
-            } catch {
-                self.error = error.localizedDescription
-            }
-            progress = nil
-        }
-    }
-}
-
 private struct SpeechSettings: View {
     @AppStorage("listenToAllSound") private var listenToAllSound = false
     @State private var elevenKey = Keychain.get(Keychain.elevenLabsAccount) ?? ""
     @State private var check = KeyCheck()
-    @State private var speech = SpeechModelStatus()
 
     var body: some View {
         Form {
@@ -226,10 +200,10 @@ private struct SpeechSettings: View {
                     return .works("Connected to ElevenLabs")
                 }
             } header: {
-                Text("Live subtitles and conversations")
+                Text("ElevenLabs")
             } footer: {
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text("Speech is turned into text by ElevenLabs Scribe, online.")
+                    Text("Voice notes, videos, live subtitles and conversations are turned into text by ElevenLabs Scribe.")
                         .foregroundStyle(.secondary)
                     Link("Get an API key from ElevenLabs…", destination: URL(string: "https://elevenlabs.io/app/settings/api-keys")!)
                 }
@@ -237,24 +211,6 @@ private struct SpeechSettings: View {
             }
 
             Section {
-                LabeledContent {
-                    if speech.isReady {
-                        Text("Downloaded")
-                    } else if let progress = speech.progress {
-                        HStack(spacing: 8) {
-                            ProgressView(value: progress).frame(width: 110)
-                            Text("\(Int(progress * 100))%").monospacedDigit()
-                        }
-                    } else {
-                        Button("Download (630 MB)") { speech.download() }
-                    }
-                } label: {
-                    Text("Speech model")
-                    Text("Whisper large-v3 turbo. Runs on this Mac; nothing is sent.")
-                }
-                if let error = speech.error {
-                    Text(error).foregroundStyle(.red)
-                }
                 Toggle(isOn: $listenToAllSound) {
                     Text("Listen to all sound")
                     Text("When off, Lingo hears only the app in front.")
@@ -262,9 +218,6 @@ private struct SpeechSettings: View {
             } header: {
                 Text("Voice notes and videos")
             }
-        }
-        .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
-            speech.isReady = speech.isReady || SpeechTranscriber.isDownloaded
         }
     }
 }
@@ -317,7 +270,7 @@ private struct PermissionSettings: View {
                     }
                 }
             } footer: {
-                Text("Lingo only hears sound while the notch shows it listening, and never saves audio. Voice notes and screen text are read on this Mac. Live subtitles and conversations send sound to ElevenLabs. Only words go to Claude.")
+                Text("Lingo only hears sound while the notch shows it listening, and never saves audio. Speech goes to ElevenLabs to become text. Text on screen is read on this Mac. Only words go to Claude.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
