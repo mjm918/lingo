@@ -121,6 +121,53 @@ private struct GeneralSettings: View {
                     }
                 }
             }
+            UpdateSection()
+        }
+    }
+}
+
+/// Settings › General › Updates: the switch, the version, and what the updater is doing.
+private struct UpdateSection: View {
+    @AppStorage("autoUpdate") private var automatic = true
+    private let updater = Updater.shared
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $automatic) {
+                Text("Update automatically")
+                Text("Lingo checks GitHub for new versions and installs them while you're not using it.")
+            }
+            LabeledContent {
+                switch updater.state {
+                case .checking, .downloading, .installing:
+                    ProgressView().controlSize(.small)
+                case .available, .ready:
+                    Button("Install and Relaunch") { Task { await updater.installNow() } }
+                default:
+                    Button("Check Now") { Task { await updater.check(userInitiated: true) } }
+                }
+            } label: {
+                Text("Version \(Updater.currentVersion)")
+                Text(status)
+            }
+        } header: {
+            Text("Updates")
+        } footer: {
+            Link("Release notes on GitHub…", destination: Updater.releasesPage)
+                .font(.callout)
+        }
+    }
+
+    private var status: String {
+        switch updater.state {
+        case .idle: return "Not checked yet."
+        case .checking: return "Checking…"
+        case .upToDate: return "Lingo is up to date."
+        case let .available(release): return "Version \(release.version) is available."
+        case let .downloading(release): return "Downloading version \(release.version)…"
+        case let .ready(release): return "Version \(release.version) is ready. It installs when you're not using Lingo."
+        case let .installing(release): return "Installing version \(release.version)…"
+        case let .failed(message): return message
         }
     }
 }

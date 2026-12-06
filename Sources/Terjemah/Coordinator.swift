@@ -63,6 +63,11 @@ final class Coordinator {
     var isListening: Bool { listening != nil }
     var isLive: Bool { live.isRunning }
     var isConversing: Bool { conversation?.isRunning ?? false }
+    /// True while Lingo is in use, so an update waits: recording, subtitles, a conversation,
+    /// anything open in the notch, or the pointer on it.
+    var isBusy: Bool {
+        isListening || isLive || isConversing || panels.model.face.key != "idle" || panels.model.hovering
+    }
     var onStateChange: (() -> Void)?
 
     static let maxRecordingSeconds: UInt64 = 300

@@ -64,6 +64,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return
         }
+        if let index = args.firstIndex(of: "--update-test"), index + 1 < args.count {
+            // Checks, downloads and verifies the newest release, without installing it.
+            let file = URL(fileURLWithPath: args[index + 1])
+            Task {
+                await Updater.shared.check(userInitiated: true)
+                if case let .available(release) = Updater.shared.state {
+                    await Updater.shared.prepare(release, installWhenIdle: false)
+                }
+                let report = "this copy: \(Updater.currentVersion)\nstate: \(Updater.shared.state)\n"
+                try? report.write(to: file, atomically: true, encoding: .utf8)
+                NSApp.terminate(nil)
+            }
+            return
+        }
+        if args.contains("--update-now") {
+            Task { await Updater.shared.installNow() }
+            return
+        }
         if let index = args.firstIndex(of: "--screen-test"), index + 1 < args.count {
             let file = URL(fileURLWithPath: args[index + 1])
             Task {
@@ -89,6 +107,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if !UserDefaults.standard.bool(forKey: "shortcutsShownOnce") {
             UserDefaults.standard.set(true, forKey: "shortcutsShownOnce")
             coordinator.toggleShortcuts()
+        }
+        if !args.contains("--demo"), !args.contains("--snapshots") {
+            Updater.shared.isBusy = { [weak self] in self?.coordinator.isBusy ?? true }
+            Updater.shared.start()
         }
     }
 
@@ -159,6 +181,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem("Check for Updates…") {
+            SettingsWindowController.shared.show(.general)
+            Task { await Updater.shared.check(userInitiated: true) }
+        })
         menu.addItem(ClosureMenuItem("Settings…", key: ",", modifiers: .command) {
             SettingsWindowController.shared.show()
         })

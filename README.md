@@ -73,6 +73,10 @@ Settings, or use the menu bar icon):
 2. **Speech:** paste an [ElevenLabs](https://elevenlabs.io/) API key.
 3. **Permissions:** allow Accessibility, Screen & System Audio Recording, and Microphone.
 
+Lingo updates itself from GitHub releases, from version 0.3.3 on. It installs a new version while
+you're not using it, keeps your keys and permissions, and reopens. You can turn this off in
+Settings › General, or use **Check for Updates…** in the menu bar.
+
 ### Build it yourself
 
 You need Xcode 16 or later.
@@ -103,6 +107,8 @@ open -n /Applications/Lingo.app --args --hover-test report.txt          # preten
 open -n /Applications/Lingo.app --args --screen-test report.txt         # ⌃⌥A on a fixed area
 open -n /Applications/Lingo.app --args --language-test report.txt       # switching a result's language
 open -n /Applications/Lingo.app --args --conversation-language-test report.txt  # switching a conversation's language
+open -n -g /Applications/Lingo.app --args --update-test report.txt         # check, download and verify the newest release
+open -n -g --env LINGO_UPDATE_FEED=file:///path/latest.json Lingo.app --args --update-now   # install from a local release description
 open -n -g /Applications/Lingo.app --args --selection-test report.txt   # each way of reading the selection
 ```
 
@@ -110,6 +116,9 @@ open -n -g /Applications/Lingo.app --args --selection-test report.txt   # each w
 
 Push a tag like `v0.3.0`. GitHub Actions builds Lingo and publishes a release with the zip
 ([workflow](.github/workflows/release.yml)). Every push and pull request is built too.
+
+The app updates itself only to a release signed exactly like the running copy (same app ID and
+certificate). Local builds are signed differently, so they don't update themselves.
 
 The workflow signs the app with a self-signed certificate from the repository secrets
 `SIGNING_CERTIFICATE_P12` (base64) and `SIGNING_CERTIFICATE_PASSWORD`. The signature stays the
