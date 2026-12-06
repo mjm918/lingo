@@ -346,7 +346,8 @@ final class Coordinator {
             session.model,
             onStart: { [weak session] in Task { await session?.start() } },
             onStop: { [weak session] in session?.stop() },
-            onClose: { [weak self] in self?.closeConversation() }
+            onClose: { [weak self] in self?.closeConversation() },
+            onChangeLanguage: { [weak session] language in session?.changeLanguage(to: language) }
         )
     }
 
@@ -396,6 +397,49 @@ final class Coordinator {
         }
         report += "2: \(model.sourceLanguage ?? "-") → \(Preferences.targetLanguage): \(model.translation ?? "\(model.phase)")\n"
         await panels.snapshot(to: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("lingo-language-test.png"))
+        return report
+    }
+
+    /// Self-test for the language pop-up in a conversation: switch twice, check every line,
+    /// draw the island offscreen (no screen recording needed), then put the setting back.
+    func conversationLanguageTest(picture: URL) async -> String {
+        let saved = UserDefaults.standard.string(forKey: "targetLanguage")
+        defer { UserDefaults.standard.set(saved, forKey: "targetLanguage") }
+        UserDefaults.standard.set("English", forKey: "targetLanguage")
+        let session = ConversationSession()
+        let model = session.model
+        let them = ConversationModel.Speaker(key: "them", index: 0, isMe: false)
+        let me = ConversationModel.Speaker(key: "me", index: 0, isMe: true)
+        model.mode = .meeting
+        model.state = .stopped
+        model.startedAt = Date()
+        model.target = "English"
+        model.lines = [
+            .init(id: 0, speaker: them, time: Date(), original: "Selamat pagi semua, boleh dengar saya?",
+                  english: "Good morning everyone, can you hear me?", languageName: "Malay"),
+            .init(id: 1, speaker: me, time: Date(), original: "Yes, loud and clear.", english: "Yes, loud and clear.", languageName: "English"),
+            .init(id: 2, speaker: them, time: Date(), original: "Hari ini kita bincang stok gas untuk bulan depan.",
+                  english: "Today we'll discuss the gas stock for next month.", languageName: "Malay"),
+        ]
+        var report = ""
+        for language in ["Malay", "Chinese (Simplified)"] {
+            let start = Date()
+            session.changeLanguage(to: language)
+            for _ in 0 ..< 300 where !model.lines.allSatisfy({ $0.english != nil || $0.failed }) {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            report += String(format: "→ %@ (%.1fs, setting: %@)\n", language, Date().timeIntervalSince(start), Preferences.targetLanguage)
+            report += model.lines.map { "  \($0.original) ⇒ \($0.english ?? ($0.failed ? "FAILED" : "…"))" }.joined(separator: "\n") + "\n"
+        }
+        let island = NotchConversation(model: panels.model, conversation: model)
+            .environment(\.colorScheme, .dark)
+            .background(Color.black)
+        let renderer = ImageRenderer(content: island)
+        renderer.scale = 2
+        if let image = renderer.cgImage,
+           let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+            try? png.write(to: picture)
+        }
         return report
     }
 

@@ -43,8 +43,8 @@ plays. Translated subtitles appear under the notch, line by line.
 sound and your mic) or a chat in person. Lingo tells voices apart and shows the talk like a
 Messages thread, with the original under each line.
 
-**Switch languages on the spot.** Every result has a language menu. Pick another language and it
-translates again.
+**Switch languages on the spot.** Results, live subtitles and conversations all have a language menu.
+Pick another language and what's on screen is translated again.
 
 <p align="center">
   <img src="docs/subtitles-and-shortcuts.png" alt="Live subtitles under the notch, and the shortcuts sheet">
@@ -102,6 +102,7 @@ open -n /Applications/Lingo.app --args --settings-snapshots /folder     # a pict
 open -n /Applications/Lingo.app --args --hover-test report.txt          # pretend pointer over the notch
 open -n /Applications/Lingo.app --args --screen-test report.txt         # ⌃⌥A on a fixed area
 open -n /Applications/Lingo.app --args --language-test report.txt       # switching a result's language
+open -n /Applications/Lingo.app --args --conversation-language-test report.txt  # switching a conversation's language
 open -n -g /Applications/Lingo.app --args --selection-test report.txt   # each way of reading the selection
 ```
 

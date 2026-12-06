@@ -582,11 +582,7 @@ struct NotchSubtitles: View {
                 }
             } right: {
                 HStack(spacing: 6) {
-                    if let language = subtitles.language {
-                        Text("\(language) → \(Preferences.targetLanguage)")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
+                    LanguagePopUp(source: subtitles.language, target: subtitles.target) { model.onChangeLiveLanguage($0) }
                     if subtitles.isRunning {
                         NotchIconButton(symbol: "stop.fill", tint: .red, help: "Stop (⌃⌥S)") { model.onStopSubtitles() }
                     }
@@ -683,7 +679,8 @@ struct NotchConversation: View {
             ConversationBody(
                 model: conversation,
                 height: min(520, model.screenHeight * 0.58),
-                onStart: model.onStartConversation
+                onStart: model.onStartConversation,
+                onChangeLanguage: model.onChangeLiveLanguage
             )
         }
         .padding(.bottom, 6)

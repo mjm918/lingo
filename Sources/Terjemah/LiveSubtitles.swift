@@ -16,6 +16,8 @@ final class SubtitleModel {
     var partial = ""
     var lines: [Line] = []
     var language: String?
+    /// The language subtitles are translated into.
+    var target = Preferences.targetLanguage
     var problem: String?
     var isRunning = true
 
@@ -94,7 +96,7 @@ final class LiveSubtitles {
         panels.showSubtitles(model, onStop: { [weak self] in self?.stop() }, onClose: { [weak self] in
             self?.stop()
             self?.panels.hideSubtitles()
-        })
+        }, onChangeLanguage: { [weak self] language in self?.changeLanguage(to: language) })
         channel.start(apiKey: apiKey)
         autoStop = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.maxMinutes * 60 * 1_000_000_000)
@@ -138,12 +140,25 @@ final class LiveSubtitles {
         if line.english == nil { translate(line, context: context) }
     }
 
+    /// New lines come in `language`; the two on screen are translated again.
+    func changeLanguage(to language: String) {
+        UserDefaults.standard.set(language, forKey: "targetLanguage")
+        guard let model, model.target != language else { return }
+        model.target = language
+        for line in model.lines.suffix(2) {
+            let context = model.lines.filter { $0.id < line.id }.suffix(3).map(\.original)
+            translate(line, context: context)
+        }
+    }
+
     private func translate(_ line: SubtitleModel.Line, context: [String]) {
+        let target = model?.target
         Task { [weak self] in
             do {
                 let result = try await ClaudeTranslator.shared.translate(
                     line.original, kind: .speech, context: context, model: Preferences.liveModel
                 )
+                guard self?.model?.target == target else { return } // the language changed meanwhile
                 self?.update(line.id) { $0.english = result.translation }
                 self?.model?.language = result.sourceLanguage
             } catch {

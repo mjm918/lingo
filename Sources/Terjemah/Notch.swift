@@ -143,6 +143,8 @@ final class NotchModel {
     var onStartConversation: () -> Void = {}
     var onStopConversation: () -> Void = {}
     var onCloseConversation: () -> Void = {}
+    /// The language pop-up in live subtitles or a conversation (only one runs at a time).
+    var onChangeLiveLanguage: (String) -> Void = { _ in }
 
     var face: NotchFace {
         if let overlay {
@@ -238,9 +240,11 @@ final class NotchController {
         if case .listening = model.activity { end() }
     }
 
-    func showSubtitles(_ subtitles: SubtitleModel, onStop: @escaping () -> Void, onClose: @escaping () -> Void) {
+    func showSubtitles(_ subtitles: SubtitleModel, onStop: @escaping () -> Void, onClose: @escaping () -> Void,
+                       onChangeLanguage: @escaping (String) -> Void = { _ in }) {
         model.onStopSubtitles = onStop
         model.onCloseSubtitles = onClose
+        model.onChangeLiveLanguage = onChangeLanguage
         start(.subtitles(subtitles))
     }
 
@@ -248,10 +252,12 @@ final class NotchController {
         if case .subtitles = model.activity { end() }
     }
 
-    func showConversation(_ conversation: ConversationModel, onStart: @escaping () -> Void, onStop: @escaping () -> Void, onClose: @escaping () -> Void) {
+    func showConversation(_ conversation: ConversationModel, onStart: @escaping () -> Void, onStop: @escaping () -> Void,
+                          onClose: @escaping () -> Void, onChangeLanguage: @escaping (String) -> Void = { _ in }) {
         model.onStartConversation = onStart
         model.onStopConversation = onStop
         model.onCloseConversation = onClose
+        model.onChangeLiveLanguage = onChangeLanguage
         start(.conversation(conversation))
     }
 

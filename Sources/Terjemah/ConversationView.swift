@@ -7,6 +7,7 @@ struct ConversationBody: View {
     let model: ConversationModel
     let height: CGFloat
     let onStart: () -> Void
+    var onChangeLanguage: (String) -> Void = { _ in }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -132,8 +133,8 @@ struct ConversationBody: View {
             Text(model.state == .live ? "Listening…" : model.status)
                 .font(.headline)
             Text(model.mode == .meeting
-                 ? "Talk, or let the meeting play. Each sentence appears here in \(Preferences.targetLanguage)."
-                 : "Talk normally. Each sentence appears here in \(Preferences.targetLanguage).")
+                 ? "Talk, or let the meeting play. Each sentence appears here in \(model.target)."
+                 : "Talk normally. Each sentence appears here in \(model.target).")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -190,9 +191,14 @@ struct ConversationBody: View {
             }
             source(model.mode == .meeting ? "Your mic" : "Microphone", symbol: "mic.fill", level: model.myLevel)
             Spacer()
-            Text(model.state == .ready ? model.mode.title : "\(model.mode.title) · \(model.status)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            // The pulsing dot up top already says it's live; only say so when it's not plain sailing.
+            if ["Starting…", "Connecting…", "Reconnecting…"].contains(model.status), model.state != .ready {
+                Text(model.status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            LanguagePopUp(source: nil, target: model.target, onPick: onChangeLanguage)
+                .layoutPriority(1) // when space is short, the source names shorten first
         }
         .padding(.horizontal, 14)
         .frame(height: 30)
@@ -206,6 +212,7 @@ struct ConversationBody: View {
                 .font(.system(size: 10))
             Text(title)
                 .font(.subheadline)
+                .lineLimit(1)
             if model.state == .live {
                 LevelBars(level: level, color: Theme.accent)
                     .scaleEffect(0.7)

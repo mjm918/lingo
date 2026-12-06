@@ -57,6 +57,8 @@ final class ConversationModel {
     }
 
     var mode: ConversationMode = Preferences.conversationMode
+    /// The language lines are translated into.
+    var target = Preferences.targetLanguage
     var state: State = .ready
     var startedAt: Date?
     var status = ""
@@ -118,6 +120,9 @@ final class ConversationSession {
     private var lastSpeakerID: [Source: String] = [:]
     private var nextLineID = 0
     private var autoStop: Task<Void, Never>?
+    /// Goes up when the language changes, so translations into the old one are dropped.
+    private var generation = 0
+    private var retranslation: Task<Void, Never>?
 
     static let maxHours: UInt64 = 2
 
@@ -314,24 +319,55 @@ final class ConversationSession {
         return Double(shared) / Double(min(x.count, y.count)) >= 0.6
     }
 
+    /// Translates the lines already said, and the ones still to come, into `language`.
+    func changeLanguage(to language: String) {
+        UserDefaults.standard.set(language, forKey: "targetLanguage")
+        guard model.target != language else { return }
+        model.target = language
+        generation += 1
+        retranslation?.cancel()
+        for index in model.lines.indices {
+            model.lines[index].failed = false
+            let said = model.lines[index].languageName
+            // A line already in the new language needs no translation.
+            model.lines[index].english = said?.lowercased() == language.lowercased() ? model.lines[index].original : nil
+        }
+        // Newest first, since those are on screen, and a few at a time so Claude isn't flooded.
+        let waiting = Array(model.lines.filter { $0.english == nil }.reversed())
+        retranslation = Task { [weak self] in
+            await withTaskGroup(of: Void.self) { group in
+                for (index, line) in waiting.enumerated() {
+                    if Task.isCancelled { break }
+                    if index >= 4 { await group.next() }
+                    group.addTask { await self?.translateNow(line) }
+                }
+            }
+        }
+    }
+
     private func translate(_ line: ConversationModel.Line) {
+        Task { [weak self] in await self?.translateNow(line) }
+    }
+
+    private func translateNow(_ line: ConversationModel.Line) async {
+        let generation = generation
         let context = model.lines.filter { $0.id < line.id }.suffix(4).map {
             "\(model.label(for: $0.speaker)): \($0.original)"
         }
-        Task { [weak self] in
-            do {
-                let result = try await ClaudeTranslator.shared.translate(
-                    line.original, kind: .speech, context: context, model: Preferences.liveModel
-                )
-                self?.update(line.id) {
-                    $0.english = result.translation
-                    $0.languageName = result.sourceLanguage
-                }
-            } catch {
-                self?.update(line.id) { $0.failed = true }
-                if let error = error as? TranslatorError, error == .noKey || error == .badKey {
-                    self?.fail(error.localizedDescription)
-                }
+        do {
+            let result = try await ClaudeTranslator.shared.translate(
+                line.original, kind: .speech, context: context, model: Preferences.liveModel
+            )
+            guard generation == self.generation else { return } // the language changed meanwhile
+            update(line.id) {
+                $0.english = result.translation
+                $0.languageName = result.sourceLanguage
+            }
+        } catch {
+            guard generation == self.generation else { return }
+            update(line.id) { $0.failed = true }
+            if let error = error as? TranslatorError, error == .noKey || error == .badKey {
+                fail(error.localizedDescription)
             }
         }
     }

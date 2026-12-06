@@ -55,6 +55,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return
         }
+        if let index = args.firstIndex(of: "--conversation-language-test"), index + 1 < args.count {
+            let file = URL(fileURLWithPath: args[index + 1])
+            Task {
+                let report = await coordinator.conversationLanguageTest(picture: file.appendingPathExtension("png"))
+                try? report.write(to: file, atomically: true, encoding: .utf8)
+                NSApp.terminate(nil)
+            }
+            return
+        }
         if let index = args.firstIndex(of: "--screen-test"), index + 1 < args.count {
             let file = URL(fileURLWithPath: args[index + 1])
             Task {
