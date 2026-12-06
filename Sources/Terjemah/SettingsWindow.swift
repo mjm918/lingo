@@ -270,9 +270,15 @@ private struct PermissionSettings: View {
                     }
                 }
             } footer: {
-                Text("Lingo only hears sound while the notch shows it listening, and never saves audio. Speech goes to ElevenLabs to become text. Text on screen is read on this Mac. Only words go to Claude.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    if !hasAccessibility || !hasScreenRecording {
+                        // After an update with a new signature, the old switch stays on but no longer counts.
+                        Text("Lingo already on in System Settings but still shows Allow? This can happen after an update. In System Settings, select Lingo, remove it with the − button, then click Allow here again. After allowing screen recording, quit and reopen Lingo.")
+                    }
+                    Text("Lingo only hears sound while the notch shows it listening, and never saves audio. Speech goes to ElevenLabs to become text. Text on screen is read on this Mac. Only words go to Claude.")
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
             }
         }
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
