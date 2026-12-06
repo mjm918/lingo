@@ -73,8 +73,6 @@ Settings, or use the menu bar icon):
 2. **Speech:** paste an [ElevenLabs](https://elevenlabs.io/) API key.
 3. **Permissions:** allow Accessibility, Screen & System Audio Recording, and Microphone.
 
-Updates keep your keys and permissions.
-
 ### Build it yourself
 
 You need Xcode 16 or later.
