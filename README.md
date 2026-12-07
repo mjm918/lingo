@@ -62,8 +62,8 @@ Pick another language and what's on screen is translated again.
 
 ## Install
 
-Download the **Lingo zip** from the [latest release](https://github.com/mjm918/lingo/releases/latest),
-open it, and move Lingo to your Applications folder. The first time you open it, macOS can't check
+Download the **Lingo dmg** from the [latest release](https://github.com/mjm918/lingo/releases/latest),
+open it, and drag Lingo onto the Applications folder next to it. The first time you open it, macOS can't check
 the developer: go to System Settings › Privacy & Security and click **Open Anyway**.
 
 You need an Apple silicon Mac with macOS 14 or later. Then open Lingo's Settings (hover the notch ›
@@ -114,8 +114,10 @@ open -n -g /Applications/Lingo.app --args --selection-test report.txt   # each w
 
 ### Releases
 
-Push a tag like `v0.3.0`. GitHub Actions builds Lingo and publishes a release with the zip
-([workflow](.github/workflows/release.yml)). Every push and pull request is built too.
+Push a tag like `v0.3.0`. GitHub Actions builds Lingo and publishes a release with two files
+([workflow](.github/workflows/release.yml)): the installer people download (a dmg, made by
+`scripts/make-dmg.sh`) and the zip Lingo itself downloads to update. Every push and pull request
+is built too.
 
 The app updates itself only to a release signed exactly like the running copy (same app ID and
 certificate). Local builds are signed differently, so they don't update themselves.

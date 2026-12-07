@@ -1,7 +1,9 @@
 name: Build and release
 
 # Every push to main and every pull request builds Lingo.
-# Pushing a tag like v0.3.0 also publishes a GitHub release with Lingo-0.3.0.zip.
+# Pushing a tag like v0.3.0 also publishes a GitHub release with two files:
+# Lingo-0.3.0.dmg, the installer people download, and Lingo-0.3.0.zip, which Lingo
+# itself downloads to update.
 on:
   push:
     branches: [main]
@@ -64,16 +66,22 @@ jobs:
           ditto -c -k --keepParent dist/Lingo.app "Lingo-$VERSION.zip"
           codesign -dr - dist/Lingo.app
 
+      # The zip stays as it is: copies of Lingo already out there update from it.
+      - name: Make the installer
+        run: scripts/make-dmg.sh "$VERSION"
+
       - name: Keep the build
         uses: actions/upload-artifact@v4
         with:
           name: Lingo-${{ env.VERSION }}-build-${{ env.BUILD_NUMBER }}
-          path: Lingo-${{ env.VERSION }}.zip
+          path: |
+            Lingo-${{ env.VERSION }}.dmg
+            Lingo-${{ env.VERSION }}.zip
 
       - name: Publish the release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "Lingo-$VERSION.zip" \
+          gh release create "$GITHUB_REF_NAME" "Lingo-$VERSION.dmg" "Lingo-$VERSION.zip" \
             --title "Lingo $VERSION" --notes-file .github/release-notes.md --generate-notes
