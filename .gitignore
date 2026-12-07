@@ -1,5 +1,6 @@
 .build/
 dist/
+Lingo-*.dmg
 .swiftpm/
 .DS_Store
 *.xcuserstate
