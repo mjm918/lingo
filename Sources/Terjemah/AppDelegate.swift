@@ -187,6 +187,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self?.coordinator.reopen(item)
                 })
             }
+            menu.addItem(ClosureMenuItem("Clear Recent") { [weak self] in
+                self?.coordinator.clearHistory()
+            })
         }
 
         menu.addItem(.separator())

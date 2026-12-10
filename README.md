@@ -30,6 +30,10 @@ or into any language you pick.
 **Translate what you highlight.** Select text in any app, like a WhatsApp message, an email or a
 web page, and press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>T</kbd>.
 
+**Ask about a translation.** Click **Ask** under a result to chat with Claude about it: what a word
+means, whether it's polite, or help writing a reply. The menu bar icon keeps your recent translations;
+**Clear Recent** empties that list.
+
 **Rewrite or proofread what you wrote.** Highlight your text in any app or browser and press
 <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>R</kbd>. Pick a style (Email, Chat, Work Chat, Formal, Friendly, Casual,
 Shorter, Kinky) or describe your own. Lingo puts the new text in place of yours, and **Revert** puts

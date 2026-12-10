@@ -150,6 +150,8 @@ final class NotchModel {
     var onCloseConversation: () -> Void = {}
     /// The language pop-up in live subtitles or a conversation (only one runs at a time).
     var onChangeLiveLanguage: (String) -> Void = { _ in }
+    var onOpenChat: (ResultModel) -> Void = { _ in }
+    var onAsk: (ResultModel, String) -> Void = { _, _ in }
     var onRewrite: (RewriteModel, RewriteStyle) -> Void = { _, _ in }
     var onRevertRewrite: (RewriteModel) -> Void = { _ in }
     var onReplaceRewrite: (RewriteModel) -> Void = { _ in }

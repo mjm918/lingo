@@ -14,6 +14,15 @@ struct Translation: Decodable, Sendable {
     }
 }
 
+/// One message in a follow-up chat about a translation.
+struct ChatTurn: Sendable {
+    let isMe: Bool
+    let text: String
+    /// Claude's reply exactly as it came (its content blocks, as JSON). It goes back unchanged
+    /// with the next question, as the API needs for a conversation.
+    let content: Data?
+}
+
 enum TranslatorError: LocalizedError {
     case noKey
     case badKey
@@ -139,12 +148,9 @@ actor ClaudeTranslator {
         return result.text
     }
 
-    // MARK: - Request
-
     /// One Messages API call whose answer is JSON in `schema`.
     private func ask<T: Decodable>(model: String, system: String, user: String, schema: [String: Any]) async throws -> T {
-        guard let key = Keychain.claudeKey else { throw TranslatorError.noKey }
-        var body: [String: Any] = [
+        let body: [String: Any] = [
             "model": model,
             "max_tokens": 16000,
             "system": system,
@@ -154,7 +160,57 @@ actor ClaudeTranslator {
                 "format": ["type": "json_schema", "schema": schema],
             ],
         ]
+        let data = try await send(try request(body, model: model))
+        return try parse(data)
+    }
 
+    // MARK: - Follow-up chat
+
+    /// The next answer in a chat about a translation. `turns` is the whole chat so far, ending with
+    /// the person's question; `system` must stay the same for the whole chat.
+    func chat(system: String, turns: [ChatTurn]) async throws -> ChatTurn {
+        let model = Preferences.claudeModel
+        let messages: [[String: Any]] = try turns.map { turn in
+            if turn.isMe { return ["role": "user", "content": turn.text] }
+            // Claude's earlier answers go back exactly as they came, thinking blocks included.
+            let content = try turn.content.map { try JSONSerialization.jsonObject(with: $0) } ?? turn.text
+            return ["role": "assistant", "content": content]
+        }
+        let body: [String: Any] = [
+            "model": model,
+            "max_tokens": 16000,
+            "system": system,
+            "messages": messages,
+            "output_config": ["effort": "low"],
+        ]
+        let data = try await send(try request(body, model: model))
+        guard let response = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let content = response["content"] as? [[String: Any]] else { throw TranslatorError.badResponse }
+        switch response["stop_reason"] as? String {
+        case "refusal": throw TranslatorError.refusal
+        case "max_tokens": throw TranslatorError.truncated
+        default: break
+        }
+        let text = content.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined()
+        guard !text.trimmed.isEmpty else { throw TranslatorError.badResponse }
+        return ChatTurn(isMe: false, text: text.trimmed, content: try JSONSerialization.data(withJSONObject: Self.echoable(content)))
+    }
+
+    /// When a safety check moved the answer to a fallback model partway, the API wants the
+    /// model-internal blocks before the (last) `fallback` block left out when the turn goes back.
+    private static func echoable(_ content: [[String: Any]]) -> [[String: Any]] {
+        guard let boundary = content.lastIndex(where: { $0["type"] as? String == "fallback" }) else { return content }
+        let modelInternal: Set<String> = ["thinking", "redacted_thinking", "tool_use", "server_tool_use"]
+        return content.enumerated().compactMap { index, block in
+            index < boundary && modelInternal.contains(block["type"] as? String ?? "") ? nil : block
+        }
+    }
+
+    // MARK: - Request
+
+    private func request(_ body: [String: Any], model: String) throws -> URLRequest {
+        guard let key = Keychain.claudeKey else { throw TranslatorError.noKey }
+        var body = body
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
@@ -168,9 +224,7 @@ actor ClaudeTranslator {
             request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let data = try await send(request)
-        return try parse(data)
+        return request
     }
 
     private static func userMessage(_ text: String, kind: SourceKind, context: [String]) -> String {

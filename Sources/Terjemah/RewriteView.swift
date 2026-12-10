@@ -243,7 +243,7 @@ private struct StyleGrid: View {
     }
 }
 
-private struct StyleButton: View {
+struct StyleButton: View {
     let title: String
     let selected: Bool
     let action: () -> Void

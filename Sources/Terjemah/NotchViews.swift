@@ -462,7 +462,18 @@ struct NotchResult: View {
                     ) {
                         copy(result.original, as: "original")
                     }
+                    if !result.chatOpen {
+                        NotchActionButton(title: "Ask", symbol: "bubble.left.and.text.bubble.right") {
+                            withAnimation(NotchController.spring) { model.onOpenChat(result) }
+                        }
+                        .frame(width: 92)
+                        .help("Ask Claude about this translation")
+                    }
                 }
+            }
+            if result.chatOpen {
+                TranslationChat(model: model, result: result)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
             Text(footer)
                 .font(.subheadline)
