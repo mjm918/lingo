@@ -196,6 +196,8 @@ struct NotchFaceView: View {
             NotchShortcuts(model: model)
         case let .result(result):
             NotchResult(model: model, result: result)
+        case let .rewrite(rewrite):
+            NotchRewrite(model: model, rewrite: rewrite)
         case let .listening(listening, expanded):
             if expanded {
                 NotchListening(model: model, listening: listening)
@@ -258,7 +260,7 @@ struct ElapsedText: View {
     }
 }
 
-private struct LingoLabel: View {
+struct LingoLabel: View {
     var text = "Lingo"
 
     var body: some View {
@@ -283,7 +285,7 @@ struct NotchMenu: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
-            Text(model.hoveredAction?.title ?? "What should I translate?")
+            Text(model.hoveredAction?.title ?? "What should Lingo do?")
                 .font(.title3.weight(.semibold))
                 .padding(.top, 10)
             Text(model.hoveredAction.map { "\($0.display)  ·  \($0.detail)" } ?? "Pick one here, or press the shortcut keys in any app.")
@@ -309,7 +311,7 @@ struct NotchMenu: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 14)
-        .frame(width: 470)
+        .frame(width: 600)
     }
 }
 

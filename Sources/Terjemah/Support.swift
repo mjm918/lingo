@@ -32,6 +32,11 @@ enum Preferences {
         UserDefaults.standard.string(forKey: "claudeModel") ?? defaultModel
     }
 
+    /// When on (the default), a rewrite or proofread replaces the highlighted text in the app it's in.
+    static var replaceSelection: Bool {
+        UserDefaults.standard.object(forKey: "replaceSelection") as? Bool ?? true
+    }
+
     /// When on, "listen" records all sound on the Mac instead of only the app in front.
     static var listenToAllSound: Bool {
         UserDefaults.standard.bool(forKey: "listenToAllSound")

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Observation
 import SwiftUI
 
@@ -58,6 +59,7 @@ final class Coordinator {
     private var conversation: ConversationSession?
     private var listening: ListeningModel?
     private var autoStop: Task<Void, Never>?
+    private var typingWatcher: Any?
 
     private(set) var history: [ResultModel] = []
     var isListening: Bool { listening != nil }
@@ -79,6 +81,14 @@ final class Coordinator {
         panels.model.onRun = { [weak self] shortcut in self?.run(shortcut) }
         panels.model.onSettings = { SettingsWindowController.shared.show() }
         panels.model.onChangeLanguage = { [weak self] result, language in self?.retranslate(result, into: language) }
+        panels.model.onRewrite = { [weak self] rewrite, style in self?.applyStyle(style, to: rewrite) }
+        panels.model.onRevertRewrite = { [weak self] rewrite in self?.revert(rewrite) }
+        panels.model.onReplaceRewrite = { [weak self] rewrite in self?.replaceAgain(rewrite) }
+        panels.model.onTypeStyle = { [weak self] rewrite in
+            self?.panels.beginTyping()
+            rewrite.typing = true
+        }
+        watchTyping()
         recorder.onUnexpectedStop = { [weak self] error in
             Task { @MainActor in self?.stopListening(failure: error) }
         }
@@ -87,6 +97,8 @@ final class Coordinator {
     func run(_ shortcut: Shortcut) {
         switch shortcut {
         case .translateSelection: translateSelection()
+        case .rewrite: rewriteSelection(proofread: false)
+        case .proofread: rewriteSelection(proofread: true)
         case .listen: toggleListening()
         case .screenArea: translateScreenArea()
         case .liveSubtitles: liveSubtitles()
@@ -126,6 +138,225 @@ final class Coordinator {
             model.original = text.trimmed
             panels.showResult(model, transient: true)
             await translate(model)
+        }
+    }
+
+    // MARK: - Rewrite and proofread  (⌃⌥R, ⌃⌥P)
+
+    /// True from the shortcut until the card shows, so a second press doesn't read the selection twice.
+    private var readingSelection = false
+
+    /// Reads the highlighted text and opens the rewrite card. With `proofread`, starts proofreading at once.
+    func rewriteSelection(proofread: Bool) {
+        guard !readingSelection else { return }
+        readingSelection = true
+        Task {
+            defer { readingSelection = false }
+            guard Permissions.hasAccessibility else {
+                Permissions.promptAccessibility()
+                showProblem(
+                    title: "Allow Lingo to read and replace highlighted text",
+                    message: "Turn on Lingo in System Settings › Privacy & Security › Accessibility, then try again.",
+                    action: .openAccessibility
+                )
+                return
+            }
+            let app = FrontAppTracker.shared.target
+            await TextReplacer.wakeAccessibility(app)
+            let field = TextReplacer.focusedElement(in: app)
+            var editability = TextReplacer.editability(of: field)
+            var text = TextReplacer.selectedText(of: field)
+            // In a text box that says nothing is highlighted, stop: ⌘C there can copy the whole
+            // line (code editors do), and Lingo would then paste a second copy of it.
+            if text == nil || (text?.isEmpty == true && editability != .editable) {
+                text = await SelectionReader.selectedText(in: app)
+                // Read with ⌘C: Lingo can't check that text box, so it won't replace on its own.
+                if editability == .editable { editability = .unknown }
+            }
+            guard let text, !text.trimmed.isEmpty else {
+                let keys = (proofread ? Shortcut.proofread : Shortcut.rewrite).display
+                showProblem(title: "Nothing selected", message: "Highlight the text you wrote, then press \(keys).", action: nil, transient: true)
+                return
+            }
+            let rewrite = RewriteModel(original: text, app: app, field: field, editability: app == nil ? .unknown : editability)
+            panels.showRewrite(rewrite, transient: !proofread)
+            if proofread { applyStyle(.proofread, to: rewrite) }
+        }
+    }
+
+    /// Rewrites the text in `style`, then puts it in place of the person's text when it can.
+    func applyStyle(_ style: RewriteStyle, to rewrite: RewriteModel) {
+        guard !rewrite.isWorking, !rewrite.placing else { return }
+        // Hand the keyboard back to the app first (typing a custom style borrows it).
+        panels.endTyping()
+        // From here the card stays open on clicks elsewhere, so Revert stays at hand.
+        panels.setTransient(false)
+        rewrite.typing = false
+        rewrite.style = style
+        rewrite.note = nil
+        rewrite.copied = false
+        rewrite.phase = .working(
+            style.isProofread ? "Checking spelling and grammar…" : style.isCustom ? "Rewriting…" : "Rewriting as \(style.title)…"
+        )
+        Task {
+            do {
+                let text = try await ClaudeTranslator.shared.rewrite(rewrite.core, style: style)
+                guard panels.isShowing(rewrite) else { return } // closed while Claude worked: leave the text alone
+                let result = rewrite.leading + text.trimmed + rewrite.trailing
+                rewrite.result = result
+                rewrite.phase = .done
+                await place(result, for: rewrite, unchanged: style.isProofread ? "No mistakes found." : "Claude kept your text as it was.")
+            } catch {
+                let (message, action) = Self.rewriteProblem(error)
+                rewrite.phase = .failed(message, action)
+            }
+        }
+    }
+
+    /// After a new result: replaces the text in the app, or says why not.
+    private func place(_ result: String, for rewrite: RewriteModel, unchanged: String) async {
+        if result == rewrite.original {
+            // Nothing to change. If an earlier style replaced the text, put the person's back.
+            if rewrite.place == .replaced {
+                await revertNow(rewrite, done: unchanged)
+            } else {
+                rewrite.note = unchanged
+            }
+            return
+        }
+        switch rewrite.place {
+        case .replaced:
+            await put(result, into: rewrite) // another style over the last one
+        case .unknown:
+            rewrite.note = "Lingo can't check the text in \(rewrite.appName) any more, so copy the new text."
+        case .original:
+            switch rewrite.editability {
+            case .readOnly:
+                rewrite.note = "This text can't be edited where it is, so copy it."
+            case .unknown:
+                rewrite.note = "Lingo can't check the text box in \(rewrite.appName). Replace pastes over your selection, and ⌘Z there undoes it."
+            case .editable:
+                if Preferences.replaceSelection { await put(result, into: rewrite) }
+            }
+        }
+    }
+
+    /// Puts the person's text back: ⌘Z in their app undoes Lingo's paste.
+    func revert(_ rewrite: RewriteModel) {
+        Task { await revertNow(rewrite, done: "Your text is back.") }
+    }
+
+    private func revertNow(_ rewrite: RewriteModel, done: String) async {
+        guard rewrite.place == .replaced, !rewrite.placing else { return }
+        rewrite.placing = true
+        defer { rewrite.placing = false }
+        await handBackKeyboard(rewrite)
+        guard panels.isShowing(rewrite), await bringBack(rewrite), await undoPaste(rewrite) else { return }
+        rewrite.note = done
+    }
+
+    /// After a revert, with replacing turned off, or in an app Lingo can't check: puts the new text in after all.
+    func replaceAgain(_ rewrite: RewriteModel) {
+        guard let result = rewrite.result, rewrite.place == .original else { return }
+        Task { await put(result, into: rewrite) }
+    }
+
+    private func put(_ text: String, into rewrite: RewriteModel) async {
+        guard !rewrite.placing else { return }
+        rewrite.placing = true
+        defer { rewrite.placing = false }
+        await handBackKeyboard(rewrite)
+        guard panels.isShowing(rewrite), await bringBack(rewrite) else { return }
+        // Another style: undo the last paste first, which brings back and highlights the person's text.
+        if rewrite.place == .replaced {
+            guard await undoPaste(rewrite) else { return }
+        }
+        guard panels.isShowing(rewrite) else { return }
+        switch await TextReplacer.paste(text, in: rewrite.app, field: rewrite.field, selected: rewrite.original) {
+        case let .done(before, after):
+            rewrite.place = .replaced
+            rewrite.beforePaste = before
+            rewrite.afterPaste = after
+            rewrite.note = "Replaced in \(rewrite.appName)."
+        case .unchecked:
+            rewrite.place = .unknown
+            rewrite.note = "Pasted in \(rewrite.appName). Lingo can't check it there, so use ⌘Z in \(rewrite.appName) to undo it."
+        case .moved:
+            rewrite.note = "You're in another text box now, so Lingo left your text alone. Go back to it and click Replace."
+        case .notSelected:
+            rewrite.note = "Your text isn't highlighted any more, so Lingo left it alone. Highlight it again and click Replace."
+        case .didntLand:
+            rewrite.note = "The text in \(rewrite.appName) didn't change. Copy the new text instead."
+        }
+    }
+
+    /// Presses ⌘Z for the person, only if the text box holds exactly what Lingo pasted.
+    private func undoPaste(_ rewrite: RewriteModel) async -> Bool {
+        guard let pasted = rewrite.afterPaste, let before = rewrite.beforePaste else { return false }
+        switch await TextReplacer.undo(in: rewrite.app, field: rewrite.field, pasted: pasted, before: before) {
+        case .done:
+            rewrite.place = .original
+            rewrite.beforePaste = nil
+            rewrite.afterPaste = nil
+            return true
+        case .moved:
+            rewrite.note = "You're in another text box now. Go back to the one with your text, then try again."
+        case .changed:
+            rewrite.place = .unknown
+            rewrite.note = "The text in \(rewrite.appName) changed since, so Lingo left it alone. Use ⌘Z there to undo."
+        case .didntWork:
+            rewrite.place = .unknown
+            rewrite.note = "Lingo pressed ⌘Z in \(rewrite.appName), but your text didn't come back. Check it there."
+        }
+        return false
+    }
+
+    /// The custom style field borrows the keyboard; give it back before pressing keys in the app.
+    private func handBackKeyboard(_ rewrite: RewriteModel) async {
+        guard rewrite.typing else { return }
+        rewrite.typing = false
+        panels.endTyping()
+        try? await Task.sleep(nanoseconds: 150_000_000)
+    }
+
+    /// True when the app the text came from is in front, so key presses land there. Tries to bring it back if not.
+    private func bringBack(_ rewrite: RewriteModel) async -> Bool {
+        guard let app = rewrite.app else {
+            rewrite.note = "Lingo can't tell which app this came from, so it left your text alone."
+            return false
+        }
+        func inFront() -> Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier }
+        if !inFront() {
+            app.activate()
+            for _ in 0 ..< 10 where !inFront() {
+                try? await Task.sleep(nanoseconds: 30_000_000)
+            }
+        }
+        guard inFront() else {
+            rewrite.note = "\(rewrite.appName) isn't in front, so Lingo left your text alone. Go back to it and try again."
+            return false
+        }
+        return true
+    }
+
+    /// Typing in another app while the rewrite card is open means the person has moved on:
+    /// the card gets out of the way.
+    private func watchTyping() {
+        typingWatcher = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard event.keyCode != 53, !Keys.isOurs(event), let self, let rewrite = self.panels.shownRewrite,
+                      !rewrite.placing else { return }
+                self.panels.hideResult()
+            }
+        }
+    }
+
+    private static func rewriteProblem(_ error: Error) -> (String, ErrorAction?) {
+        switch error as? TranslatorError {
+        case .noKey?, .badKey?: return (error.localizedDescription, .openSettings)
+        case .refusal?: return ("Claude declined to rewrite this text. Try another style.", nil)
+        case .truncated?: return ("The text is too long to rewrite in one go. Try a shorter part.", nil)
+        default: return (error.localizedDescription, nil)
         }
     }
 
@@ -448,6 +679,111 @@ final class Coordinator {
         return report
     }
 
+    /// Self-test for rewrite and proofread (Lingo --rewrite-test <file>): opens a draft in TextEdit, and in a
+    /// text box and a rich text box in Safari and Chrome. In each it proofreads, reverts, rewrites twice and
+    /// reverts, and writes down what the text box held after each step. Don't type while it runs.
+    func rewriteTest() async -> String {
+        // Ask for what the test needs first, while the person is still at the keyboard.
+        guard Keychain.claudeKey != nil else { return "No Claude API key. Add it in Settings first.\n" }
+        guard Permissions.hasAccessibility else {
+            Permissions.promptAccessibility()
+            for _ in 0 ..< 360 where !Permissions.hasAccessibility {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            return Permissions.hasAccessibility
+                ? "Accessibility is now allowed. Run the test again.\n"
+                : "Accessibility wasn't allowed within 3 minutes.\n"
+        }
+        let draft = "hi team, i wont make it to the meeting tomorow, sorry. can we move it to friday?"
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("lingo-rewrite-test")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let textFile = folder.appendingPathComponent("draft.txt")
+        let boxPage = folder.appendingPathComponent("box.html")
+        let richPage = folder.appendingPathComponent("rich.html")
+        try? draft.write(to: textFile, atomically: true, encoding: .utf8)
+        try? """
+        <!doctype html><title>Lingo test: text box</title><textarea id=t rows=6 cols=70>\(draft)</textarea>
+        <script>onload = () => { t.focus(); t.select() }</script>
+        """.write(to: boxPage, atomically: true, encoding: .utf8)
+        try? """
+        <!doctype html><title>Lingo test: rich text</title>
+        <div id=d contenteditable style="border:1px solid #999;padding:8px;width:520px">\(draft)</div>
+        <script>onload = () => { d.focus(); const r = document.createRange(); r.selectNodeContents(d); getSelection().removeAllRanges(); getSelection().addRange(r) }</script>
+        """.write(to: richPage, atomically: true, encoding: .utf8)
+
+        var targets: [(name: String, file: URL, app: String)] = [("TextEdit", textFile, "com.apple.TextEdit")]
+        for (name, app) in [("Safari", "com.apple.Safari"), ("Chrome", "com.google.Chrome")] {
+            targets.append(("\(name) text box", boxPage, app))
+            targets.append(("\(name) rich text", richPage, app))
+        }
+
+        func waitUntilDone(_ rewrite: RewriteModel) async {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            for _ in 0 ..< 600 where rewrite.isWorking || rewrite.placing {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+        }
+
+        var report = ""
+        for target in targets {
+            guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: target.app) else {
+                report += "== \(target.name): not installed\n"
+                continue
+            }
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            _ = try? await NSWorkspace.shared.open([target.file], withApplicationAt: appURL, configuration: configuration)
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == target.app else {
+                report += "== \(target.name): didn't come to the front\n"
+                continue
+            }
+            if target.app == "com.apple.TextEdit" {
+                Keys.press(kVK_ANSI_A, flags: .maskCommand)
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+            let app = NSWorkspace.shared.frontmostApplication
+            func box() -> String { TextReplacer.focusedValue(in: app).map { "\"\($0)\"" } ?? "(can't read)" }
+            func note(_ step: String, _ rewrite: RewriteModel) {
+                report += "\(step): place=\(rewrite.place) note=\(rewrite.note ?? "-")\n    box: \(box())\n"
+            }
+            report += "== \(target.name) (in front: \(app?.localizedName ?? "-"))\nbefore: \(box())\n"
+
+            rewriteSelection(proofread: true)
+            var shown: RewriteModel?
+            for _ in 0 ..< 100 where shown == nil {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                shown = panels.shownRewrite
+            }
+            guard let rewrite = shown else {
+                report += "no rewrite card (notch: \(panels.model.face.key))\n"
+                panels.hideResult()
+                continue
+            }
+            report += "read: \"\(rewrite.original)\" editable: \(rewrite.editability)\n"
+            await waitUntilDone(rewrite)
+            note("proofread", rewrite)
+            revert(rewrite)
+            await waitUntilDone(rewrite)
+            note("revert", rewrite)
+            applyStyle(RewriteStyle.presets[1], to: rewrite)
+            await waitUntilDone(rewrite)
+            note("email", rewrite)
+            applyStyle(RewriteStyle.presets[2], to: rewrite)
+            await waitUntilDone(rewrite)
+            note("chat, over the email", rewrite)
+            revert(rewrite)
+            await waitUntilDone(rewrite)
+            note("revert", rewrite)
+            panels.hideResult()
+            if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == target.app {
+                Keys.press(kVK_ANSI_W, flags: .maskCommand) // close the tab or the document
+            }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        return report
+    }
+
     func hoverTest() async -> String {
         await panels.runHoverTest()
     }
@@ -471,6 +807,27 @@ final class Coordinator {
         result.translation = "Bro, I'll come pick up ten cylinders tomorrow morning. Please keep them for me, don't sell them, okay?"
         result.sourceLanguage = "Malay"
         result.phase = .done
+
+        let draft = "hi team, i wont make it to the meeting tomorow, sorry. can we move it to friday? i will send the report befor then."
+        let choosing = RewriteModel(original: draft, app: nil, editability: .editable, appName: "Slack")
+        let proofread = RewriteModel(original: draft, app: nil, editability: .editable, appName: "Slack")
+        proofread.style = .proofread
+        proofread.result = "Hi team, I won't make it to the meeting tomorrow, sorry. Can we move it to Friday? I will send the report before then."
+        proofread.phase = .done
+        proofread.place = .replaced
+        proofread.note = "Replaced in Slack."
+        let email = RewriteModel(original: draft, app: nil, editability: .editable, appName: "Mail")
+        email.style = RewriteStyle.presets[1]
+        email.result = "Hi team,\n\nI'm sorry, but I won't be able to make it to tomorrow's meeting. Could we move it to Friday? I'll send the report before then.\n\nThanks for understanding."
+        email.phase = .done
+        email.place = .replaced
+        email.note = "Replaced in Mail."
+        let custom = RewriteModel(original: draft, app: nil, editability: .editable, appName: "Slack")
+        custom.typing = true
+        custom.custom = "confident, for my boss"
+        let working = RewriteModel(original: draft, app: nil, editability: .editable, appName: "Slack")
+        working.style = RewriteStyle.presets[2]
+        working.phase = .working("Rewriting as Chat…")
 
         let pill = ListeningModel(appName: "WhatsApp")
         pill.level = 0.7
@@ -509,6 +866,11 @@ final class Coordinator {
         let steps: [(String, () -> Void)] = [
             ("menu", { self.panels.model.hovering = true; self.panels.model.hoveredAction = .conversation }),
             ("result", { self.panels.model.hovering = false; self.panels.showResult(result, transient: false) }),
+            ("rewrite", { self.panels.showRewrite(choosing, transient: false) }),
+            ("rewrite-working", { self.panels.showRewrite(working, transient: false) }),
+            ("rewrite-proofread", { self.panels.showRewrite(proofread, transient: false) }),
+            ("rewrite-email", { self.panels.showRewrite(email, transient: false) }),
+            ("rewrite-custom", { self.panels.showRewrite(custom, transient: false) }),
             ("listening-small", { self.panels.hideResult(); self.panels.showPill(pill) {} }),
             ("listening-hover", { self.panels.model.hovering = true }),
             ("subtitles", { self.panels.hidePill(); self.panels.showSubtitles(subtitles, onStop: {}, onClose: {}) }),

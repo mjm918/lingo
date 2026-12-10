@@ -30,6 +30,12 @@ or into any language you pick.
 **Translate what you highlight.** Select text in any app, like a WhatsApp message, an email or a
 web page, and press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>T</kbd>.
 
+**Rewrite or proofread what you wrote.** Highlight your text in any app or browser and press
+<kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>R</kbd>. Pick a style (Email, Chat, Work Chat, Formal, Friendly, Casual,
+Shorter, Kinky) or describe your own. Lingo puts the new text in place of yours, and **Revert** puts
+yours back. <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>P</kbd> proofreads: it fixes spelling and grammar and
+changes nothing else.
+
 **Understand voice notes and videos.** Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>L</kbd>, play the
 voice note, then press again. ElevenLabs Scribe turns the speech into text, then Claude translates it.
 
@@ -55,7 +61,7 @@ Pick another language and what's on screen is translated again.
 - Speech goes to [ElevenLabs](https://elevenlabs.io/) Scribe to become text: Scribe v3 for voice notes
   and videos, which hears the whole clip at once, and Scribe v3 Live for subtitles and conversations.
 - Text on screen is read on your Mac, with Apple's Vision.
-- Only words go to Claude for translation: Claude Opus 5.5 for one-off translations, and the faster
+- Only words go to Claude, to translate, rewrite or proofread them: Claude Opus 5.5 for one-off translations, and the faster
   Claude Haiku 5.5 for live lines. You can change both in Settings.
 - Audio is never saved. Lingo listens only while the notch shows it listening.
 - Your API keys stay in the macOS Keychain.
@@ -71,7 +77,7 @@ Settings, or use the menu bar icon):
 
 1. **Translation:** paste a Claude API key from the [Claude Console](https://console.anthropic.com/).
 2. **Speech:** paste an [ElevenLabs](https://elevenlabs.io/) API key.
-3. **Permissions:** allow Accessibility, Screen & System Audio Recording, and Microphone.
+3. **Permissions:** allow Accessibility (to read and replace highlighted text), Screen & System Audio Recording, and Microphone.
 
 Lingo updates itself from GitHub releases, from version 0.3.3 on. It installs a new version while
 you're not using it, keeps your keys and permissions, and reopens. You can turn this off in
@@ -110,6 +116,7 @@ open -n /Applications/Lingo.app --args --conversation-language-test report.txt  
 open -n -g /Applications/Lingo.app --args --update-test report.txt         # check, download and verify the newest release
 open -n -g --env LINGO_UPDATE_FEED=file:///path/latest.json Lingo.app --args --update-now   # install from a local release description
 open -n -g /Applications/Lingo.app --args --selection-test report.txt   # each way of reading the selection
+open -n /Applications/Lingo.app --args --rewrite-test report.txt         # proofread, rewrite and revert in TextEdit, Safari and Chrome (hands off the keyboard)
 ```
 
 ### Releases

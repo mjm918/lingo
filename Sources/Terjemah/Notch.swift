@@ -67,10 +67,12 @@ final class NotchWindow: NSPanel {
         acceptsMouseMovedEvents = true
     }
 
-    // Never take keyboard focus: a click on the island must leave the app underneath
-    // in charge, so its highlighted text can still be read and copied. (Esc is caught
-    // with event monitors, so the island doesn't need focus for it.)
-    override var canBecomeKey: Bool { false }
+    // Don't take keyboard focus: a click on the island must leave the app underneath
+    // in charge, so its highlighted text can still be read, copied and replaced. (Esc is
+    // caught with event monitors, so the island doesn't need focus for it.) The one
+    // exception: while the person types their own rewrite style in the island.
+    var acceptsKeyboard = false
+    override var canBecomeKey: Bool { acceptsKeyboard }
 
     // Allow sitting over the menu bar.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
@@ -86,6 +88,7 @@ enum NotchActivity {
 
 enum NotchOverlay {
     case result(ResultModel)
+    case rewrite(RewriteModel)
     case shortcuts
 }
 
@@ -93,6 +96,7 @@ enum NotchOverlay {
 enum NotchFace {
     case idle, menu, shortcuts
     case result(ResultModel)
+    case rewrite(RewriteModel)
     case listening(ListeningModel, expanded: Bool)
     case subtitles(SubtitleModel, expanded: Bool)
     case conversation(ConversationModel, expanded: Bool)
@@ -103,6 +107,7 @@ enum NotchFace {
         case .menu: return "menu"
         case .shortcuts: return "shortcuts"
         case let .result(model): return "result-\(model.id)"
+        case let .rewrite(model): return "rewrite-\(model.id)"
         case let .listening(_, expanded): return "listening-\(expanded)"
         case let .subtitles(_, expanded): return "subtitles-\(expanded)"
         case let .conversation(_, expanded): return "conversation-\(expanded)"
@@ -145,11 +150,16 @@ final class NotchModel {
     var onCloseConversation: () -> Void = {}
     /// The language pop-up in live subtitles or a conversation (only one runs at a time).
     var onChangeLiveLanguage: (String) -> Void = { _ in }
+    var onRewrite: (RewriteModel, RewriteStyle) -> Void = { _, _ in }
+    var onRevertRewrite: (RewriteModel) -> Void = { _ in }
+    var onReplaceRewrite: (RewriteModel) -> Void = { _ in }
+    var onTypeStyle: (RewriteModel) -> Void = { _ in }
 
     var face: NotchFace {
         if let overlay {
             switch overlay {
             case let .result(model): return .result(model)
+            case let .rewrite(model): return .rewrite(model)
             case .shortcuts: return .shortcuts
             }
         }
@@ -212,6 +222,7 @@ final class NotchController {
     /// `transient` results close when the person clicks somewhere else.
     func showResult(_ result: ResultModel, transient: Bool) {
         self.transient = transient
+        endTyping()
         presentNearPerson()
         withAnimation(Self.spring) { model.overlay = .result(result) }
     }
@@ -219,12 +230,52 @@ final class NotchController {
     func hideResult() {
         guard model.overlay != nil else { return }
         transient = false
+        endTyping()
         withAnimation(Self.spring) { model.overlay = nil }
         placeForCurrentState()
     }
 
+    // MARK: Rewrite card
+
+    func showRewrite(_ rewrite: RewriteModel, transient: Bool) {
+        self.transient = transient
+        endTyping()
+        presentNearPerson()
+        withAnimation(Self.spring) { model.overlay = .rewrite(rewrite) }
+    }
+
+    /// A transient card closes when the person clicks in another app.
+    func setTransient(_ value: Bool) {
+        transient = value
+    }
+
+    var shownRewrite: RewriteModel? {
+        if case let .rewrite(rewrite) = model.overlay { return rewrite }
+        return nil
+    }
+
+    func isShowing(_ rewrite: RewriteModel) -> Bool { shownRewrite === rewrite }
+
+    /// Lets the island take the keyboard, without bringing Lingo to the front.
+    func beginTyping() {
+        window.acceptsKeyboard = true
+        window.makeKey()
+    }
+
+    /// Gives the keyboard back to the app underneath, so a paste lands there.
+    func endTyping() {
+        guard window.acceptsKeyboard else { return }
+        window.acceptsKeyboard = false
+        if window.isKeyWindow {
+            // A window that leaves the screen stops being key; it comes straight back.
+            window.orderOut(nil)
+            window.orderFrontRegardless()
+        }
+    }
+
     func showShortcuts() {
         transient = true
+        endTyping()
         presentNearPerson()
         withAnimation(Self.spring) { model.overlay = .shortcuts }
     }

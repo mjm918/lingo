@@ -2,15 +2,18 @@ import Carbon.HIToolbox
 import SwiftUI
 
 /// Every global shortcut, in one place: used by the hot keys, the menu, Settings and the shortcut sheet.
-/// All of them are Control + Option + a key.
+/// All of them are Control + Option + a key. The numbers name the hot keys, so they don't change.
 enum Shortcut: Int, CaseIterable, Identifiable {
-    case translateSelection = 1, listen, screenArea, liveSubtitles, conversation, showShortcuts
+    case translateSelection = 1, rewrite = 7, proofread = 8
+    case listen = 2, screenArea = 3, liveSubtitles = 4, conversation = 5, showShortcuts = 6
 
     var id: Int { rawValue }
 
     var keyCode: Int {
         switch self {
         case .translateSelection: return kVK_ANSI_T
+        case .rewrite: return kVK_ANSI_R
+        case .proofread: return kVK_ANSI_P
         case .listen: return kVK_ANSI_L
         case .screenArea: return kVK_ANSI_A
         case .liveSubtitles: return kVK_ANSI_S
@@ -23,6 +26,8 @@ enum Shortcut: Int, CaseIterable, Identifiable {
     var key: String {
         switch self {
         case .translateSelection: return "t"
+        case .rewrite: return "r"
+        case .proofread: return "p"
         case .listen: return "l"
         case .screenArea: return "a"
         case .liveSubtitles: return "s"
@@ -36,6 +41,8 @@ enum Shortcut: Int, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .translateSelection: return "Translate selected text"
+        case .rewrite: return "Rewrite selected text"
+        case .proofread: return "Proofread selected text"
         case .listen: return "Listen to a voice note or video"
         case .screenArea: return "Translate text on screen"
         case .liveSubtitles: return "Live subtitles"
@@ -48,6 +55,8 @@ enum Shortcut: Int, CaseIterable, Identifiable {
     var shortTitle: String {
         switch self {
         case .translateSelection: return "Translate"
+        case .rewrite: return "Rewrite"
+        case .proofread: return "Proofread"
         case .listen: return "Listen"
         case .screenArea: return "Screen"
         case .liveSubtitles: return "Subtitles"
@@ -59,6 +68,8 @@ enum Shortcut: Int, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .translateSelection: return "Highlight text in any app first."
+        case .rewrite: return "Pick a style: email, chat, formal and more."
+        case .proofread: return "Fixes spelling and grammar, nothing else."
         case .listen: return "Press, play it, then press again."
         case .screenArea: return "Drag a box over text, like a photo or a caption."
         case .liveSubtitles: return "Subtitles for the app in front, as it plays. Press again to stop."
@@ -70,6 +81,8 @@ enum Shortcut: Int, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .translateSelection: return "text.cursor"
+        case .rewrite: return "pencil.line"
+        case .proofread: return "text.badge.checkmark"
         case .listen: return "waveform"
         case .screenArea: return "viewfinder"
         case .liveSubtitles: return "captions.bubble"

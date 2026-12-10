@@ -98,6 +98,7 @@ final class SettingsWindowController {
 
 private struct GeneralSettings: View {
     @AppStorage("targetLanguage") private var target = "English"
+    @AppStorage("replaceSelection") private var replaceSelection = true
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -107,6 +108,14 @@ private struct GeneralSettings: View {
                     Text("Translate into")
                     Text("Any language.")
                 }
+            }
+            Section {
+                Toggle(isOn: $replaceSelection) {
+                    Text("Replace the highlighted text")
+                    Text("When you rewrite or proofread text in a box you can type in. Revert in the notch puts yours back.")
+                }
+            } header: {
+                Text("Rewrite and proofread")
             }
             Section {
                 Toggle(isOn: $openAtLogin) {
@@ -209,7 +218,7 @@ private struct TranslationSettings: View {
                     Text("Claude Sonnet 5.5").tag("claude-sonnet-5-5")
                     Text("Claude Haiku 5.5").tag("claude-haiku-5-5")
                 } label: {
-                    Text("Text, voice notes and screen")
+                    Text("Text, rewrites, voice notes and screen")
                     Text("Opus gives the best translations.")
                 }
                 Picker(selection: $liveModel) {
@@ -302,7 +311,7 @@ private struct PermissionSettings: View {
     var body: some View {
         Form {
             Section {
-                row("Accessibility", detail: "To read the text you highlight.", granted: hasAccessibility) {
+                row("Accessibility", detail: "To read and replace the text you highlight.", granted: hasAccessibility) {
                     Permissions.promptAccessibility()
                     Permissions.open(.accessibility)
                 }

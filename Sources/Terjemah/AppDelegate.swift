@@ -45,6 +45,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return
         }
+        if let index = args.firstIndex(of: "--rewrite-test"), index + 1 < args.count {
+            let file = URL(fileURLWithPath: args[index + 1])
+            Task {
+                let report = await coordinator.rewriteTest()
+                try? report.write(to: file, atomically: true, encoding: .utf8)
+                NSApp.terminate(nil)
+            }
+            return
+        }
         if let index = args.firstIndex(of: "--selection-test"), index + 1 < args.count {
             let file = URL(fileURLWithPath: args[index + 1])
             Task {

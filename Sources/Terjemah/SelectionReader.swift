@@ -62,12 +62,8 @@ enum SelectionReader {
         let saved = snapshot(pasteboard)
         let before = pasteboard.changeCount
 
-        // Wait (briefly) until the shortcut's modifier keys are released, so the app sees a clean Cmd+C.
-        for _ in 0 ..< 10 {
-            if NSEvent.modifierFlags.intersection([.control, .option, .shift, .command]).isEmpty { break }
-            try? await Task.sleep(nanoseconds: 40_000_000)
-        }
-        pressCommandC()
+        await Keys.waitForModifiersReleased()
+        Keys.press(kVK_ANSI_C, flags: .maskCommand)
 
         var text: String?
         for _ in 0 ..< 15 {
@@ -81,18 +77,7 @@ enum SelectionReader {
         return text
     }
 
-    private static func pressCommandC() {
-        let source = CGEventSource(stateID: .combinedSessionState)
-        let key = CGKeyCode(kVK_ANSI_C)
-        let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true)
-        let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
-        down?.flags = .maskCommand
-        up?.flags = .maskCommand
-        down?.post(tap: .cghidEventTap)
-        up?.post(tap: .cghidEventTap)
-    }
-
-    private static func snapshot(_ pasteboard: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {
+    static func snapshot(_ pasteboard: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {
         (pasteboard.pasteboardItems ?? []).map { item in
             var entry: [NSPasteboard.PasteboardType: Data] = [:]
             for type in item.types {
@@ -102,7 +87,7 @@ enum SelectionReader {
         }
     }
 
-    private static func restore(_ items: [[NSPasteboard.PasteboardType: Data]], to pasteboard: NSPasteboard) {
+    static func restore(_ items: [[NSPasteboard.PasteboardType: Data]], to pasteboard: NSPasteboard) {
         pasteboard.clearContents()
         let restored = items.map { entry -> NSPasteboardItem in
             let item = NSPasteboardItem()
