@@ -21,7 +21,8 @@
   <img src="docs/screenshot.png" alt="Lingo's notch menu, a translated WhatsApp voice note, and a live conversation">
 </p>
 
-Lingo lives in the notch. Hover it for buttons, or press a shortcut in any app. Results drop down
+Lingo lives in the notch. Hover it for buttons, or press a shortcut in any app. (On a Mac with no
+notch, push the pointer against the top edge of the screen, in the middle.) Results drop down
 from the notch and get out of your way when you're done. It translates into English by default,
 or into any language you pick.
 

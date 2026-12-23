@@ -380,6 +380,13 @@ final class NotchController {
     /// Set by the hover self-test instead of the real pointer.
     private var testMouse: NSPoint?
 
+    /// On a screen with no notch, how close to the top edge the pointer must be to open the menu.
+    /// With another screen above, the edge is not a wall the pointer stops at, so it gets more room.
+    private var edgeDepth: CGFloat {
+        let above = NSPoint(x: geometry.centerX, y: geometry.screen.frame.maxY + 1)
+        return NSScreen.screens.contains { $0.frame.contains(above) } ? 12 : 4
+    }
+
     private func trackMouse() {
         let mouse = testMouse ?? NSEvent.mouseLocation
         let island = islandRect
@@ -394,9 +401,23 @@ final class NotchController {
             width: geometry.size.width + 16, height: geometry.size.height + 4
         )
         if !model.hovering {
-            if notch.contains(mouse) || (model.face.isExpanded == false && island.contains(mouse)) {
+            // A screen with no notch shows nothing while idle, so there is nothing to aim at
+            // and the whole menu bar must not count. The pointer has to be pushed against
+            // the top edge and rest there, with no button held (not while dragging a window).
+            let hiddenStandIn = !geometry.hasNotch && model.face.key == "idle"
+            let wantsOpen: Bool
+            if hiddenStandIn {
+                let edge = NSRect(
+                    x: geometry.centerX - geometry.size.width / 2, y: top - edgeDepth,
+                    width: geometry.size.width, height: edgeDepth + 2
+                )
+                wantsOpen = edge.contains(mouse) && (testMouse != nil || NSEvent.pressedMouseButtons == 0)
+            } else {
+                wantsOpen = notch.contains(mouse) || (model.face.isExpanded == false && island.contains(mouse))
+            }
+            if wantsOpen {
                 hoverSince = hoverSince ?? Date()
-                if Date().timeIntervalSince(hoverSince!) > 0.15 {
+                if Date().timeIntervalSince(hoverSince!) > (hiddenStandIn ? 0.3 : 0.15) {
                     withAnimation(Self.spring) { model.hovering = true }
                     hoverSince = nil
                 }
@@ -454,8 +475,13 @@ final class NotchController {
         let top = geometry.screen.frame.maxY
         let x = geometry.centerX
         var report = "screen \(geometry.screen.frame) notch \(geometry.size) centerX \(x)\n"
-        let steps: [(String, NSPoint)] = [
-            ("in the notch", NSPoint(x: x, y: top - 10)),
+        var steps: [(String, NSPoint)] = []
+        if !geometry.hasNotch {
+            // No notch to aim at: the menu bar itself must not open the menu, only the top edge.
+            steps.append(("in the menu bar, not at the edge", NSPoint(x: x, y: top - 10)))
+        }
+        steps += [
+            (geometry.hasNotch ? "in the notch" : "at the top edge", NSPoint(x: x, y: geometry.hasNotch ? top - 10 : top - 1)),
             ("just below the notch", NSPoint(x: x, y: top - 60)),
             ("on the first button", NSPoint(x: x - 200, y: top - 120)),
             ("on the last button", NSPoint(x: x + 200, y: top - 120)),
