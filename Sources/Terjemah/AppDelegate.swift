@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let hotKeys = HotKeyCenter()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        EditMenu.install()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.toolTip = "Lingo"
         let menu = NSMenu()
